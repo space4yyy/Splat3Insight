@@ -958,7 +958,7 @@ dependencies = [
 
 [[package]]
 name = "splat3-widget-core"
-version = "0.3.18"
+version = "0.3.19"
 dependencies = [
  "base64",
  "getrandom 0.4.3",
