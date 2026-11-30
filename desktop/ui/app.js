@@ -1516,21 +1516,18 @@
     const tone = running ? '' : starting ? 'is-busy' : failed ? 'is-error' : 'is-idle';
 
     const foot = $('#sidebar-obs');
-    const fullText = running ? 'OBS 服务运行中' : starting ? 'OBS 服务启动中…' : failed ? 'OBS 服务出错' : 'OBS 服务已停止';
-    const fullNodes = [document.createTextNode(fullText)];
-    if (running && host) fullNodes.push(document.createTextNode(' · '), el('span', { class: 'font-number', text: host }));
-    const shortButton = el('button', {
-      type: 'button',
-      class: 'obs-pill-button obs-short',
-      title: running && host ? `${fullText} · ${host}（点击查看）` : `${fullText}（点击查看）`,
-      'aria-label': running && host ? `${fullText} ${host}，前往其他工具` : `${fullText}，前往其他工具`,
-    }, [
-      el('span', { class: `status-dot ${tone}`.trim(), 'aria-hidden': 'true' }),
-      document.createTextNode('OBS'),
-    ]);
-    shortButton.addEventListener('click', () => goTo('obs'));
-    foot.replaceChildren(el('span', { class: 'obs-full' }, fullNodes), shortButton);
-    foot.classList.toggle('is-error', failed);
+    const address = running ? host : '';
+    const signature = `${label}|${address}`;
+    if (foot.dataset.signature !== signature) {
+      foot.dataset.signature = signature;
+      foot.replaceChildren(...present(
+        el('span', { class: `status-dot ${tone}`.trim(), 'aria-hidden': 'true' }),
+        document.createTextNode(`OBS ${label}`),
+        address ? el('span', { class: 'sidebar-obs-address font-number', text: address }) : null,
+      ));
+      foot.classList.toggle('is-error', failed);
+      foot.title = address;
+    }
 
     $('#obs-service-state').replaceChildren(...present(
       el('span', { class: `status-dot ${tone}`.trim(), 'aria-hidden': 'true' }),
