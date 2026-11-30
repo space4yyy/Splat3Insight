@@ -8,8 +8,27 @@ const context = vm.createContext({
   el: (tag, props, children) => ({ tag, ...props, children }),
   card: (title, color, body) => body,
   fixed1: String, grouped: String,
+  window: { Splat3Records: { imageSrc: (url) => url === enemyUrl ? cachedEnemyUrl : null } },
 });
-vm.runInContext(`${source.slice(source.indexOf('  function contribution('), source.indexOf('  function buildShare('))}\nthis.render = contribution;`, context);
+const enemyUrl = 'https://api.lp1.av5ja.srv.nintendo.net/resources/prod/v3/coop_enemy_img/steelhead.png?example=expired';
+const cachedEnemyUrl = `splat3img://localhost/v3/coop_enemy_img/steelhead.png?src=${encodeURIComponent(enemyUrl)}`;
+vm.runInContext(`${source.slice(source.indexOf('  function grade('), source.indexOf('  function buildShare('))}\nthis.render = contribution; this.renderGrade = grade;`, context);
+
+test('share enemy icons use the desktop image cache so they can be embedded in the PNG', () => {
+  const body = context.renderGrade({ enemies: [{ name: '炸弹鱼', count: 3, image: enemyUrl }] }, 'month');
+  const [icon, count] = body.children[1].children[0].children;
+  assert.equal(icon.src, cachedEnemyUrl);
+  assert.equal(count.text, '×3');
+});
+
+test('share enemy names are shown when there is no usable image URL', () => {
+  for (const image of [null, 'https://example.com/image.png']) {
+    const body = context.renderGrade({ enemies: [{ name: '炸弹鱼', count: 3, image }] }, 'season');
+    const [label] = body.children[1].children[0].children;
+    assert.equal(label.tag, 'span');
+    assert.equal(label.text, '炸弹鱼');
+  }
+});
 
 test('share rescue icons select light variants for both species and retain dark originals', () => {
   for (const [species, asset] of [['OCTOLING', 'octo'], ['INKLING', 'squid'], [null, 'squid']]) {

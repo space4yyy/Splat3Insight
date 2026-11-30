@@ -270,10 +270,13 @@
         metric(`${period}最高评级`, data.peak == null ? '—' : String(Math.round(data.peak % 1000)), data.peak == null ? '' : GRADES[Math.floor(data.peak / 1000)]),
         metric('333%通关', grouped(data.maxHazardClears), '次'),
       ]),
-      el('div', { class: 'share-enemy-kills' }, (data.enemies || []).map((enemy) => el('div', { class: 'share-enemy-kill', title: `${enemy.name}：${grouped(enemy.count)}` }, [
-        enemy.image ? el('img', { src: enemy.image, alt: enemy.name }) : el('span', { class: 'enemy-name', text: enemy.name }),
-        el('span', { text: `×${grouped(enemy.count)}` }),
-      ]))),
+      el('div', { class: 'share-enemy-kills' }, (data.enemies || []).map((enemy) => {
+        const src = window.Splat3Records.imageSrc(enemy.image);
+        return el('div', { class: 'share-enemy-kill', title: `${enemy.name}：${grouped(enemy.count)}` }, [
+          src ? el('img', { src, alt: enemy.name }) : el('span', { class: 'enemy-name', text: enemy.name }),
+          el('span', { text: `×${grouped(enemy.count)}` }),
+        ]);
+      })),
     ]);
     return card('打工高光', null, body);
   }
