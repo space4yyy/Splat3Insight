@@ -429,6 +429,9 @@ ${SALMON_TOTALS_HTML}
       if (image.src !== imageUrl) image.src = imageUrl;
     }
 
+    const isBigRun = String(data.rule ?? '').trim().toUpperCase() === 'BIG_RUN';
+    refs.card.classList.toggle('is-big-run', isBigRun);
+
     const stage = String(data.stage ?? '').trim();
     refs.fields.stage.textContent = localizeCoopStage(stage);
     showNumber(refs.fields['defeat-enemy-count'], `x${displayNumber(data.defeat_enemy_count)}`);

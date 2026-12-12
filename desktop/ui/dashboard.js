@@ -1003,7 +1003,10 @@
     }
     const playedAt = Date.parse(salmonRun.played_time ?? '');
     box.append(el('div', {}, [
-      el('strong', { text: data.gameName('coopStages', salmonRun.stage) || '未知场地' }),
+      el('span', { class: 'rotation-stage' }, [
+        el('strong', { text: data.gameName('coopStages', salmonRun.stage) || '未知场地' }),
+        salmonRun.rule === 'BIG_RUN' ? el('span', { class: 'pill', text: '大型跑' }) : null,
+      ]),
       Number.isFinite(playedAt) ? document.createTextNode(' · 最近一场 ') : null,
       Number.isFinite(playedAt) ? el('span', { class: 'font-number', text: fmtDateTime(playedAt) }) : null,
     ]));

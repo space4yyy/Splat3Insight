@@ -202,3 +202,11 @@ test('clock and defeat count sources recommend four times their logical layout s
   assert.match(clockHtml, /#root > \.clock-card \{ --obs-card-width: 160px; --obs-card-height: 60px; \}/);
   assert.match(defeatCountsHtml, /#root > \.defeat-count-card, #root > \.overlay-card--data-error \{ --obs-card-width: 768px; --obs-card-height: 64px; \}/);
 });
+
+test('the Salmon Run OBS card highlights Big Run with a purple accent', () => {
+  assert.doesNotMatch(rendererJs, /salmon-run-card__badge/);
+  assert.match(rendererJs, /const isBigRun = String\(data\.rule \?\? ''\)\.trim\(\)\.toUpperCase\(\) === 'BIG_RUN';/);
+  assert.match(rendererJs, /refs\.card\.classList\.toggle\('is-big-run', isBigRun\);/);
+  assert.match(overlayCss, /\.salmon-run-card\.is-big-run \.salmon-run-card__stage,/);
+  assert.match(dashboardJs, /salmonRun\.rule === 'BIG_RUN' \? el\('span', \{ class: 'pill', text: '大型跑' \}\) : null/);
+});

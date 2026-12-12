@@ -244,6 +244,11 @@
   white-space: nowrap;
 }
 
+.salmon-run-card.is-big-run .salmon-run-card__stage,
+.salmon-run-card.is-big-run .salmon-run-card__details-danger b {
+  color: #d07bff;
+}
+
 .salmon-run-card__scales {
   flex: 0 0 auto;
   gap: 3px;

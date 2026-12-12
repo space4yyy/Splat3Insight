@@ -19,6 +19,8 @@ pub struct OverlayState {
 pub struct SalmonRunCard {
     #[serde(default)]
     pub played_time: Option<String>,
+    #[serde(default)]
+    pub rule: Option<String>,
     pub stage: Option<String>,
     #[serde(default)]
     pub species: Option<String>,
@@ -30,7 +32,7 @@ pub struct SalmonRunCard {
     pub boss_encounter_count: Option<usize>,
     #[serde(default)]
     pub boss_undefeated_count: Option<usize>,
-    /// Salmonid defeats across the latest regular Salmon Run rotation.
+    /// Salmonid defeats across the latest regular Salmon Run or Big Run rotation.
     #[serde(default)]
     pub defeat_counts: CoopDefeatFacts,
     pub gold_scale: Option<i64>,

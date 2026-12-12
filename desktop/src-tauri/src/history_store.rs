@@ -39,14 +39,16 @@ const MODE_DELTA_MIGRATION: &str = "mode-level-deltas-v1";
 const RATING_RUN_MIGRATION: &str = "rating-run-deltas-v1";
 const OPEN_PLACEMENT_MIGRATION: &str = "open-placement-v1";
 const PLACEMENT_RECORD_MIGRATION: &str = "placement-record-v1";
+const BIG_RUN_CARD_MIGRATION: &str = "big-run-card-v1";
 /// 卡片数据的升级：缺任何一项时，重新解析活动比赛记录、重建蛮颓开放的卡片索引并重建
 /// 卡片缓存，然后全部标记完成。
-const OVERLAY_MIGRATIONS: [&str; 5] = [
+const OVERLAY_MIGRATIONS: [&str; 6] = [
     EVENT_POWER_MIGRATION,
     MODE_DELTA_MIGRATION,
     RATING_RUN_MIGRATION,
     OPEN_PLACEMENT_MIGRATION,
     PLACEMENT_RECORD_MIGRATION,
+    BIG_RUN_CARD_MIGRATION,
 ];
 /// 一般打工每期 40 小时。往前找同一期工时只看这个范围，既能覆盖整期，
 /// 又不会把隔了几周、恰好场地和武器都相同的另一期算进来。
@@ -518,7 +520,7 @@ fn load_salmon_run_card(
             Ok(record) => record,
             Err(_) => continue,
         };
-        if record.get("rule").and_then(Value::as_str) != Some("REGULAR") {
+        if !is_salmon_run_card_rule(record.get("rule").and_then(Value::as_str)) {
             continue;
         }
         latest = Some(((played_time, raw_bytes, encoding), record));
@@ -529,6 +531,10 @@ fn load_salmon_run_card(
         return Ok(None);
     };
     let latest_raw = decode_raw_json(&latest_raw_bytes, &latest_encoding).unwrap_or(Value::Null);
+    let latest_rule = latest_record
+        .get("rule")
+        .and_then(Value::as_str)
+        .map(ToOwned::to_owned);
     let scheduled_boss = latest_raw
         .get("boss")
         .or_else(|| latest_raw.pointer("/bossResult/boss"));
@@ -668,8 +674,7 @@ fn load_salmon_run_card(
             }
         }
         if let Some(boss_enemy_id) = boss_enemy_id {
-            let matching_boss =
-                raw.pointer("/boss/coopEnemyId").and_then(Value::as_i64) == Some(boss_enemy_id);
+            let matching_boss = raw.get("boss").and_then(coop_enemy_id) == Some(boss_enemy_id);
             if matching_boss {
                 if let Some(boss_result) = raw.get("bossResult").filter(|value| value.is_object()) {
                     boss_encounter_count += 1;
@@ -684,7 +689,7 @@ fn load_salmon_run_card(
 
     // 同一期工：优先用 SplatNet 打工列表给的这一期起止时间。之前同步、没有起止时间的记录，
     // 按场地和这期发放的武器判断，并且只看一期的时长之内。
-    // 中间穿插的大型跑、团队打工或私人打工直接跳过，不会把这一期截断。
+    // 中间穿插的其他模式（普通鲑鱼跑、大型跑、团队打工或私人打工）直接跳过，不会把这一期截断。
     let rotation_window = coop_rotation_window(&latest_record);
     if let Some(latest_time) = latest_time {
         let window_start = rotation_window
@@ -706,7 +711,7 @@ fn load_salmon_run_card(
             let Ok(record) = serde_json::from_str::<Value>(&record_json) else {
                 continue;
             };
-            if record.get("rule").and_then(Value::as_str) != Some("REGULAR") {
+            if record.get("rule").and_then(Value::as_str) != latest_rule.as_deref() {
                 continue;
             }
             let raw = decode_raw_json(&raw_bytes, &encoding).unwrap_or(Value::Null);
@@ -777,6 +782,7 @@ fn load_salmon_run_card(
 
     Ok(Some(SalmonRunCard {
         played_time: latest_played_time.clone(),
+        rule: latest_rule,
         stage,
         species,
         boss_enemy_id,
@@ -811,6 +817,11 @@ fn load_salmon_run_card(
         grade_point,
         danger_rate,
     }))
+}
+
+/// 鲑鱼跑卡片和本期击倒数卡片支持的打工模式：普通鲑鱼跑和大型跑。
+fn is_salmon_run_card_rule(rule: Option<&str>) -> bool {
+    matches!(rule, Some("REGULAR" | "BIG_RUN"))
 }
 
 /// SplatNet 打工列表给的这一期起止时间，同步时写进记录。
@@ -3584,8 +3595,116 @@ mod tests {
             .unwrap()
             .salmon_run
             .unwrap();
+        assert_eq!(salmon.rule.as_deref(), Some("REGULAR"));
         assert_eq!(salmon.gold_scale, Some(7));
         assert_eq!(salmon.clear_count, 3);
+    }
+
+    #[test]
+    fn salmon_run_overlay_supports_big_run_when_it_is_the_latest_rotation() {
+        let directory = tempdir().unwrap();
+        let mut cache = sample_cache();
+        let weapons = json!([{ "name": "Random" }, { "name": "Random" }]);
+        let shift = |id: &str,
+                     time: &str,
+                     rule: &str,
+                     stage: &str,
+                     window: Option<(&str, &str)>,
+                     gold: i64,
+                     boss_defeated: Option<bool>| {
+            let mut coop = sample_coop(id, time.to_owned());
+            coop.record.rule = Some(rule.to_owned());
+            coop.record.stage = Some(stage.to_owned());
+            coop.record.clear_waves = Some(3);
+            if let Some((start, end)) = window {
+                coop.record.rotation_start_time = Some(start.to_owned());
+                coop.record.rotation_end_time = Some(end.to_owned());
+            }
+            let boss_result = boss_defeated.map(|defeated| {
+                json!({
+                    "boss": { "id": "Q29vcEVuZW15LTMw", "name": "Triumvirate" },
+                    "hasDefeatBoss": defeated
+                })
+            });
+            coop.raw = json!({
+                "coopStage": { "id": stage },
+                "weapons": weapons,
+                "boss": { "id": "Q29vcEVuZW15LTMw", "name": "Triumvirate" },
+                "bossResult": boss_result,
+                "enemyResults": [{ "enemy": { "coopEnemyId": 4, "name": "Steelhead" }, "defeatCount": gold }],
+                "scale": { "gold": gold, "silver": 0, "bronze": 0 }
+            });
+            coop
+        };
+        let big_run_window = Some(("2026-12-12T00:00:00Z", "2026-12-14T00:00:00Z"));
+        let earlier_big_run = Some(("2026-09-05T00:00:00Z", "2026-09-07T00:00:00Z"));
+        cache.coop = vec![
+            // 团队打工竞赛仍然跳过，不覆盖当前大型跑卡片。
+            shift(
+                "team-contest",
+                "2026-12-12T12:00:00Z",
+                "TEAM_CONTEST",
+                "Spawning Grounds",
+                None,
+                100,
+                None,
+            ),
+            shift(
+                "big-run-latest",
+                "2026-12-12T10:00:00Z",
+                "BIG_RUN",
+                "Wahoo World",
+                big_run_window,
+                2,
+                Some(false),
+            ),
+            // 中间穿插的普通鲑鱼跑不会混进大型跑总计。
+            shift(
+                "regular-between",
+                "2026-12-12T09:00:00Z",
+                "REGULAR",
+                "Spawning Grounds",
+                Some(("2026-12-11T08:00:00Z", "2026-12-13T00:00:00Z")),
+                100,
+                Some(true),
+            ),
+            // 同一期大型跑（如各地同时发生会换场地），按起止时间合进同一期。
+            shift(
+                "big-run-earlier-shift",
+                "2026-12-12T06:00:00Z",
+                "BIG_RUN",
+                "Inkblot Art Academy",
+                big_run_window,
+                4,
+                Some(true),
+            ),
+            // 上一期大型跑不计入本期。
+            shift(
+                "previous-big-run",
+                "2026-09-05T10:00:00Z",
+                "BIG_RUN",
+                "Wahoo World",
+                earlier_big_run,
+                100,
+                Some(false),
+            ),
+        ];
+        save_cache(directory.path(), "account", &cache).unwrap();
+
+        let salmon = load_overlay_state(directory.path(), "account")
+            .unwrap()
+            .salmon_run
+            .unwrap();
+        assert_eq!(salmon.rule.as_deref(), Some("BIG_RUN"));
+        assert_eq!(salmon.stage.as_deref(), Some("Wahoo World"));
+        assert_eq!(salmon.gold_scale, Some(6));
+        assert_eq!(salmon.clear_count, 2);
+        assert_eq!(salmon.failure_count, 0);
+        assert_eq!(salmon.boss_enemy_id, Some(30));
+        assert_eq!(salmon.boss_encounter_count, Some(2));
+        assert_eq!(salmon.boss_undefeated_count, Some(1));
+        assert_eq!(salmon.defeat_counts.enemies.len(), 1);
+        assert_eq!(salmon.defeat_counts.enemies[0].defeat_count, 6);
     }
 
     /// Two battles, one shift and one X settlement, exported; returns the file's bytes.

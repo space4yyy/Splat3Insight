@@ -5,7 +5,7 @@
     "page": "overlay",
     "name": "自动数据卡片",
     "optionLabel": "自动",
-    "description": "自动显示最近更新的对战或鲑鱼跑数据。",
+    "description": "自动显示最近更新的对战、鲑鱼跑或大型跑数据。",
     "sizeLabel": "OBS 尺寸推荐",
     "width": 1280,
     "height": 320
@@ -38,7 +38,7 @@
     "page": "overlay",
     "name": "鲑鱼跑数据卡片",
     "optionLabel": "鲑鱼跑",
-    "description": "固定显示鲑鱼跑数据，不随最近活动切换。",
+    "description": "固定显示鲑鱼跑或大型跑数据，不随最近活动切换。",
     "sizeLabel": "OBS 尺寸推荐",
     "width": 1280,
     "height": 320
@@ -71,7 +71,7 @@
     "page": "defeat-counts",
     "name": "本期击倒数卡片",
     "optionLabel": "本期击倒数",
-    "description": "单行展示当前鲑鱼跑期间巨大鲑鱼与头目鲑鱼的击倒数。",
+    "description": "单行展示当前鲑鱼跑或大型跑期间巨大鲑鱼与头目鲑鱼的击倒数。",
     "sizeLabel": "OBS 尺寸推荐",
     "width": 3072,
     "height": 256
