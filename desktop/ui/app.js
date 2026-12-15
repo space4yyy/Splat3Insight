@@ -36,9 +36,11 @@
     salmon: ['鲑鱼跑', '各期打工、评级表现、头目鲑鱼、特殊波次、个人贡献与累计击倒数量。'],
     log: ['对战记录', '全部对局记录，点击任意记录查看详情。'],
     obs: ['其他工具', '用于直播推流的 OBS 数据卡片等附加工具。'],
-    settings: ['设置', '账号管理、数据导出、网络代理、日志目录与开机启动。'],
+    settings: ['设置', '账号管理、界面模式、数据导出、网络代理、日志目录与开机启动。'],
   };
   const VIEW_KEY = 'splat3-view';
+  const APP_MODE_KEY = 'splat3-app-mode';
+  const SIMPLE_VIEWS = ['obs', 'settings'];
   const OBS_SELECTION_KEY = 'splat3-obs-card-selection';
   const OBS_TRANSPARENCY_KEY = 'splat3-obs-card-transparency';
   // 卡片默认背景 #383838（overlay-card.css），透明度只改它的 alpha。
@@ -53,6 +55,7 @@
   };
 
   const app = {
+    mode: 'standard',
     view: 'overview',
     accounts: [],
     accountsLoaded: false,
@@ -247,6 +250,11 @@
   const THEME_CHOICES = ['system', 'light', 'dark'];
   const THEME_LABELS = { system: '外观：系统', light: '外观：浅色', dark: '外观：深色' };
   const THEME_SHORT = { system: '系统', light: '浅色', dark: '深色' };
+  const THEME_ICONS = {
+    system: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18z" fill="currentColor" stroke="none"/></svg>',
+    light: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>',
+    dark: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>',
+  };
   function applyThemeChoice(choice) {
     try {
       if (choice === 'system') localStorage.removeItem('splat3-theme');
@@ -261,7 +269,11 @@
       button.setAttribute('aria-pressed', String(button.getAttribute('data-theme-choice') === choice));
     }
     if (themeCycle) {
-      themeCycle.textContent = THEME_SHORT[choice] || '系统';
+      if (app.mode === 'simple') {
+        themeCycle.innerHTML = THEME_ICONS[choice] || THEME_ICONS.system;
+      } else {
+        themeCycle.textContent = THEME_SHORT[choice] || '系统';
+      }
       themeCycle.title = `${THEME_LABELS[choice] || '外观：系统'}（点击切换）`;
       themeCycle.setAttribute('aria-label', `${THEME_LABELS[choice] || '外观：系统'}，点击切换`);
     }
@@ -553,6 +565,128 @@
     }
   });
 
+  // 界面模式：标准模式显示完整数据分析面板；简单模式仅显示 OBS 卡片与对应地址设置。
+  // 首次打开尚未选择时弹窗引导选择，之后可在设置页随时切换。
+  const appModeSwitch = $('#app-mode-switch');
+  const appModeHint = $('#app-mode-hint');
+  const modeSetupDialog = $('#mode-setup-dialog');
+  const modeSetupOptions = $('#mode-setup-options');
+  const modeSetupConfirm = $('#mode-setup-confirm');
+  const isSimpleMode = () => app.mode === 'simple';
+  function savedAppMode() {
+    try {
+      const value = localStorage.getItem(APP_MODE_KEY);
+      if (value === 'simple' || value === 'standard') return value;
+    } catch {}
+    return null;
+  }
+  function viewMeta(view) {
+    if (view === 'obs' && isSimpleMode()) {
+      return ['OBS 卡片', '预览直播数据卡片并复制对应的 OBS 浏览器来源地址与样式。'];
+    }
+    return VIEWS[view];
+  }
+  function applyAppMode(mode, { persist = true, navigate = true, resizeWindow = true } = {}) {
+    const next = mode === 'simple' ? 'simple' : 'standard';
+    const simple = next === 'simple';
+    app.mode = next;
+    document.documentElement.setAttribute('data-app-mode', next);
+    if (persist) {
+      try {
+        localStorage.setItem(APP_MODE_KEY, next);
+      } catch {}
+    }
+    if (resizeWindow) {
+      invoke('set_window_mode', { mode: next }).catch(() => {});
+    }
+    for (const node of document.querySelectorAll('#nav [data-standard-only], #nav button[data-view]')) {
+      const view = node.getAttribute('data-view');
+      if (!view || !SIMPLE_VIEWS.includes(view)) node.hidden = simple;
+    }
+    const obsNav = $('#nav button[data-view="obs"]');
+    if (obsNav) obsNav.textContent = simple ? 'OBS 卡片' : '其他工具';
+    const obsSection = $('#view-obs');
+    if (obsSection) obsSection.setAttribute('aria-label', simple ? 'OBS 卡片' : '其他工具');
+    if (appModeSwitch) {
+      for (const button of appModeSwitch.querySelectorAll('button[data-app-mode-choice]')) {
+        button.setAttribute('aria-pressed', String(button.getAttribute('data-app-mode-choice') === next));
+      }
+    }
+    if (appModeHint) {
+      appModeHint.textContent = simple
+        ? '当前为简单模式，以 OBS 卡片为主，窗口自动适配紧凑尺寸。'
+        : '当前为标准模式，显示完整数据分析面板与 OBS 卡片。';
+    }
+    syncThemeSwitch();
+    if (accountButton) renderAccountDisplay();
+    if (navigate) {
+      if (simple && !SIMPLE_VIEWS.includes(app.view)) {
+        goTo('obs');
+      } else if (app.view === 'obs') {
+        const [title, sub] = viewMeta('obs');
+        $('#page-title').textContent = title;
+        $('#page-sub').textContent = sub;
+        requestAnimationFrame(fitObsPreview);
+      }
+    }
+  }
+  appModeSwitch?.addEventListener('click', (event) => {
+    const button = event.target.closest('button[data-app-mode-choice]');
+    if (!button) return;
+    const choice = button.getAttribute('data-app-mode-choice');
+    if (choice === app.mode) return;
+    applyAppMode(choice);
+  });
+
+  let pendingAppMode = 'standard';
+  function syncModeSetupSelection() {
+    for (const button of modeSetupOptions.querySelectorAll('button[data-mode-choice]')) {
+      const selected = button.getAttribute('data-mode-choice') === pendingAppMode;
+      button.classList.toggle('is-selected', selected);
+      button.setAttribute('aria-checked', String(selected));
+    }
+    modeSetupConfirm.textContent = pendingAppMode === 'simple' ? '进入简单模式' : '进入标准模式';
+  }
+  async function confirmModeSetup() {
+    const chosen = pendingAppMode;
+    await motion.closeDialog(modeSetupDialog);
+    applyAppMode(chosen);
+    if (chosen === 'simple') requestAnimationFrame(fitObsPreview);
+  }
+  if (modeSetupDialog) {
+    motion.setupDialog(modeSetupDialog, { canClose: () => false, lightDismiss: false });
+    modeSetupOptions?.addEventListener('click', (event) => {
+      const button = event.target.closest('button[data-mode-choice]');
+      if (!button) return;
+      pendingAppMode = button.getAttribute('data-mode-choice') === 'simple' ? 'simple' : 'standard';
+      syncModeSetupSelection();
+    });
+    modeSetupOptions?.addEventListener('dblclick', (event) => {
+      const button = event.target.closest('button[data-mode-choice]');
+      if (!button) return;
+      pendingAppMode = button.getAttribute('data-mode-choice') === 'simple' ? 'simple' : 'standard';
+      syncModeSetupSelection();
+      void confirmModeSetup();
+    });
+    modeSetupOptions?.addEventListener('keydown', (event) => {
+      if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+      event.preventDefault();
+      pendingAppMode = pendingAppMode === 'simple' ? 'standard' : 'simple';
+      syncModeSetupSelection();
+      modeSetupOptions.querySelector(`button[data-mode-choice="${pendingAppMode}"]`)?.focus();
+    });
+    modeSetupConfirm?.addEventListener('click', () => {
+      void confirmModeSetup();
+    });
+  }
+  function openModeSetupDialog() {
+    if (!modeSetupDialog || modeSetupDialog.open) return;
+    pendingAppMode = 'standard';
+    syncModeSetupSelection();
+    modeSetupDialog.showModal();
+    modeSetupDialog.focus({ preventScroll: true });
+  }
+
   // 页面切换。每个页面各自记住滚动位置，切回来时回到原处。
   const scrollPositions = {};
   let hasInitializedView = false;
@@ -560,6 +694,7 @@
     // 账号管理并进了设置页，旧的 #accounts 链接也打开设置。
     if (view === 'accounts') view = 'settings';
     if (!VIEWS[view]) view = 'overview';
+    if (isSimpleMode() && !SIMPLE_VIEWS.includes(view)) view = 'obs';
     const previous = app.view;
     const isNavigation = hasInitializedView && Boolean(previous && previous !== view);
     hasInitializedView = true;
@@ -585,8 +720,9 @@
         activeViewEl.classList.add('is-view-entering');
         activeViewEl.addEventListener('animationend', () => activeViewEl.classList.remove('is-view-entering'), { once: true });
       }
-      $('#page-title').textContent = VIEWS[view][0];
-      $('#page-sub').textContent = VIEWS[view][1];
+      const [title, sub] = viewMeta(view);
+      $('#page-title').textContent = title;
+      $('#page-sub').textContent = sub;
       dashboard.hideTip();
       $('#filters').hidden = true;
       $('#share-button').hidden = !['overview', 'battles', 'weapons', 'stages', 'salmon'].includes(view);
@@ -599,6 +735,7 @@
         renderObsPreview();
         refreshOverlayStates();
       } else if (view === 'settings') {
+        requestAnimationFrame(() => motion.syncSegmentedIndicators?.(document.getElementById('view-settings'), { immediate: true }));
         refreshAutostart();
         refreshExportDirectory();
         refreshLogDirectory();
@@ -617,7 +754,8 @@
     const button = event.target.closest('button[data-view]');
     if (!button) return;
     if (sidebarEl?.classList.contains('is-drawer-open')) setNavDrawer(false);
-    const view = button.getAttribute('data-view');
+    let view = button.getAttribute('data-view');
+    if (isSimpleMode() && view === 'settings' && app.view === 'settings') view = 'obs';
     if (location.hash !== `#${view}`) location.hash = view;
     else showView(view);
   });
@@ -804,18 +942,26 @@
     const active = activeAccount();
     const player = app.accountPlayer;
     const name = active ? player?.name || active.display_name : '未添加账号';
-    accountButton.classList.toggle('has-nameplate', Boolean(active));
-    accountButton.replaceChildren(...(active ? [
-      records.nameplate(name, player?.nameplate),
-      el('span', { class: 'account-caret', 'aria-hidden': 'true' }),
-    ] : present(
-      el('span', { class: active ? 'avatar' : 'avatar is-idle', 'aria-hidden': 'true', text: active ? accountInitial(active.display_name) : '+' }),
-      el('span', { class: 'account-text' }, [
-        el('strong', { text: active ? active.display_name : '未添加账号' }),
-        active ? null : el('small', { text: '添加 Nintendo 账号' }),
-      ]),
-      el('span', { class: 'account-caret', 'aria-hidden': 'true' }),
-    )));
+    if (isSimpleMode()) {
+      accountButton.classList.remove('has-nameplate');
+      accountButton.replaceChildren(
+        el('span', { class: 'account-simple-name', text: name }),
+        el('span', { class: 'account-caret', 'aria-hidden': 'true' }),
+      );
+    } else {
+      accountButton.classList.toggle('has-nameplate', Boolean(active));
+      accountButton.replaceChildren(...(active ? [
+        records.nameplate(name, player?.nameplate),
+        el('span', { class: 'account-caret', 'aria-hidden': 'true' }),
+      ] : present(
+        el('span', { class: active ? 'avatar' : 'avatar is-idle', 'aria-hidden': 'true', text: active ? accountInitial(active.display_name) : '+' }),
+        el('span', { class: 'account-text' }, [
+          el('strong', { text: active ? active.display_name : '未添加账号' }),
+          active ? null : el('small', { text: '添加 Nintendo 账号' }),
+        ]),
+        el('span', { class: 'account-caret', 'aria-hidden': 'true' }),
+      )));
+    }
     accountButton.setAttribute('aria-label', active ? `当前账号 ${name}，切换账号` : '添加账号');
     const mobileAccount = $('#mobile-account');
     if (mobileAccount) {
@@ -1826,7 +1972,7 @@
     }
     $('#obs-preview-title').textContent = isDefeatCountCard(card.id) ? `预览：${card.optionLabel}（点击图标可显示或隐藏）` : `预览：${card.optionLabel}`;
     const [width, height] = obsSourceSize(card);
-    $('#obs-preview-size').textContent = `建议 ${width} × ${height}`;
+    $('#obs-preview-size').textContent = `卡片尺寸：${width} × ${height}`;
     let preview = box.querySelector('.overlay-preview');
     if (!preview || preview.dataset.card !== card.id) {
       preview = el('div', { class: 'overlay-preview', 'data-card': card.id }, el('div', { class: 'overlay-preview__viewport' }, el('div', { class: 'overlay-preview__scale' })));
@@ -1872,8 +2018,13 @@
         empty = el('div', { class: 'obs-empty' });
         box.append(empty);
       }
-      empty.textContent = dataError ? cards.dataErrorText
+      const text = dataError ? cards.dataErrorText
         : app.activeAccountId ? OBS_EMPTY[card.id] : '添加账号并同步后显示卡片预览。';
+      const addAccount = !dataError && !app.activeAccountId && app.accountsLoaded
+        ? el('button', { type: 'button', class: 'button-primary', text: '添加账号' })
+        : null;
+      if (addAccount) addAccount.addEventListener('click', startLogin);
+      empty.replaceChildren(...present(el('span', { text }), addAccount));
       preview.hidden = true;
       return;
     }
@@ -1917,15 +2068,34 @@
       scheduleObsClock();
     }, 1000 - (Date.now() % 1000));
   }
+  const supportsZoom = Boolean(window.CSS?.supports?.('zoom', '1.5'));
   function fitObsPreview() {
-    const preview = $('#obs-preview .overlay-preview');
+    const stage = $('#obs-preview');
+    const preview = stage?.querySelector('.overlay-preview');
     const viewport = preview?.querySelector('.overlay-preview__viewport');
     const scale = preview?.querySelector('.overlay-preview__scale');
     const card = preview?.querySelector('.overlay-card, .salmon-run-card, .clock-card, .defeat-count-card');
-    if (!viewport || !scale || !card) return;
-    const ratio = scale.offsetWidth > 0 && preview.clientWidth > 0 ? Math.min(1, preview.clientWidth / scale.offsetWidth) : 1;
-    scale.style.transform = `scale(${ratio})`;
-    viewport.style.height = `${Math.ceil(scale.offsetHeight * ratio)}px`;
+    if (!stage || !viewport || !scale || !card) return;
+    if (supportsZoom) scale.style.zoom = '';
+    const simple = isSimpleMode();
+    const maxScale = simple && !isDefeatCountCard(preview.dataset.card) ? 2.5 : 1;
+    const widthRatio = scale.offsetWidth > 0 && preview.clientWidth > 0 ? preview.clientWidth / scale.offsetWidth : 1;
+    let heightRatio = Infinity;
+    if (simple && scale.offsetHeight > 0 && stage.clientHeight > 0) {
+      const style = getComputedStyle(stage);
+      const innerHeight = stage.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
+      if (innerHeight > 0) heightRatio = innerHeight / scale.offsetHeight;
+    }
+    const ratio = Math.max(0.1, Math.min(maxScale, widthRatio, heightRatio));
+    if (supportsZoom) {
+      scale.style.transform = '';
+      scale.style.zoom = String(ratio);
+      viewport.style.height = '';
+    } else {
+      scale.style.zoom = '';
+      scale.style.transform = `scale(${ratio})`;
+      viewport.style.height = `${Math.ceil(scale.offsetHeight * ratio)}px`;
+    }
   }
 
   // 标题栏贴住窗口顶部时（top: -1px，露出的部分少了一像素）加上底色和分隔线。
@@ -1946,12 +2116,21 @@
       else if (app.view === 'obs') fitObsPreview();
     }));
   }).observe($('.main'));
+  let obsResizeFrame = 0;
+  new ResizeObserver(() => {
+    if (app.view !== 'obs') return;
+    cancelAnimationFrame(obsResizeFrame);
+    obsResizeFrame = requestAnimationFrame(fitObsPreview);
+  }).observe($('#obs-preview'));
 
+  const initialSavedMode = savedAppMode();
+  applyAppMode(initialSavedMode || 'standard', { persist: false, navigate: false, resizeWindow: Boolean(initialSavedMode) });
   let lastView = null;
   try {
     lastView = localStorage.getItem(VIEW_KEY);
   } catch {}
-  showView(location.hash.slice(1) || lastView || 'overview');
+  showView(location.hash.slice(1) || lastView || (isSimpleMode() ? 'obs' : 'overview'));
+  if (!initialSavedMode) openModeSetupDialog();
   renderSyncStatus(null);
   loadObsTransparency();
   renderObsTransparency();

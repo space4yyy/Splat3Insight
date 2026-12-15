@@ -12,6 +12,8 @@
       try {
         const theme = localStorage.getItem('splat3-theme');
         if (theme === 'light' || theme === 'dark') document.documentElement.setAttribute('data-theme', theme);
+        const mode = localStorage.getItem('splat3-app-mode');
+        if (mode === 'simple' || mode === 'standard') document.documentElement.setAttribute('data-app-mode', mode);
       } catch {}
     </script>
   </head>
@@ -38,16 +40,16 @@
           <div class="account-menu" id="account-menu" role="menu" aria-label="切换账号" hidden></div>
         </div>
         <nav class="nav" id="nav">
-          <div class="nav-label">数据分析</div>
+          <div class="nav-label" data-standard-only>数据分析</div>
           <button type="button" data-view="overview" aria-current="page">总览</button>
           <button type="button" data-view="battles">对战</button>
           <button type="button" data-view="weapons">武器</button>
           <button type="button" data-view="stages">场地</button>
           <button type="button" data-view="salmon">鲑鱼跑</button>
           <button type="button" data-view="log">对战记录</button>
-          <div class="nav-label">附加功能</div>
+          <div class="nav-label" data-standard-only>附加功能</div>
           <button type="button" data-view="obs">其他工具</button>
-          <button type="button" data-view="settings">设置</button>
+          <button type="button" data-view="settings" aria-label="设置" title="设置"><svg class="nav-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h.08a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v.08a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="nav-text">设置</span></button>
         </nav>
         <div class="sidebar-theme">
           <div class="nav-label" id="theme-label">外观</div>
@@ -464,13 +466,13 @@
             </div>
             <div class="obs-layout">
               <div class="obs-column">
-                <div class="obs-field">
+                <div class="obs-field" data-obs-section="url">
                   <p class="subhead">OBS 地址</p>
                   <div class="obs-url" id="obs-url" aria-live="polite"></div>
                   <p class="obs-url-warning" id="obs-url-warning" hidden></p>
                   <p class="obs-hint" id="obs-size-hint"></p>
                 </div>
-                <div class="obs-field">
+                <div class="obs-field" data-obs-section="transparency">
                   <div class="obs-field-head">
                     <label class="subhead" for="obs-transparency">背景透明度</label>
                     <span class="obs-value font-number" id="obs-transparency-value"></span>
@@ -479,15 +481,15 @@
                   <div class="obs-url obs-css" id="obs-css"></div>
                   <p class="obs-hint">粘贴至 OBS 浏览器来源属性的“自定义 CSS”中，对所有卡片生效。</p>
                 </div>
-                <p class="obs-hint">使用方法：在 OBS 中添加“浏览器”来源并粘贴上方地址；更改卡片类型或背景透明度后需重新复制粘贴。</p>
+                <p class="obs-hint" data-obs-section="usage">使用方法：在 OBS 中添加“浏览器”来源并粘贴上方地址；更改卡片类型或背景透明度后需重新复制粘贴。</p>
               </div>
               <div class="obs-column">
-                <div class="obs-field">
+                <div class="obs-field" data-obs-section="types">
                   <p class="subhead" id="obs-types-title">卡片类型</p>
                   <div class="obs-options" id="obs-options" role="group" aria-labelledby="obs-types-title"></div>
                   <p class="obs-hint">“自动”、“击倒数”、“本期击倒数”和“时钟”仅支持单选；其余类型可多选，组合后将自动切换显示最新产生记录的卡片。</p>
                 </div>
-                <div class="obs-field">
+                <div class="obs-field" data-obs-section="preview">
                   <div class="obs-preview-top">
                     <p class="subhead" id="obs-preview-title">预览</p>
                     <span class="obs-size font-number" id="obs-preview-size"></span>
@@ -524,6 +526,13 @@
             <article class="card settings-panel">
               <h2 class="card-title">通用</h2>
               <div class="settings-list">
+                <div class="settings-row">
+                  <span class="settings-label" id="app-mode-label">界面模式<small id="app-mode-hint">标准模式显示完整数据分析面板；简单模式仅显示 OBS 卡片与对应地址设置。</small></span>
+                  <div class="segmented" id="app-mode-switch" role="group" aria-labelledby="app-mode-label">
+                    <button type="button" data-app-mode-choice="standard" aria-pressed="true">标准模式</button>
+                    <button type="button" data-app-mode-choice="simple" aria-pressed="false">简单模式</button>
+                  </div>
+                </div>
                 <div class="settings-row">
                   <label class="settings-label" for="autostart">开机启动</label>
                   <input type="checkbox" class="switch" id="autostart" role="switch" disabled>
@@ -658,6 +667,29 @@
       <div class="close-prompt-actions">
         <button type="button" class="ghost" id="delete-account-cancel">取消</button>
         <button type="button" class="button-danger" id="delete-account-confirm">删除账号</button>
+      </div>
+    </dialog>
+    <dialog id="mode-setup-dialog" class="close-prompt mode-setup-dialog" aria-labelledby="mode-setup-title" tabindex="-1">
+      <h2 id="mode-setup-title">选择使用模式</h2>
+      <p>可根据使用需求选择界面模式，之后随时可以在「设置」中切换。</p>
+      <div class="mode-choices" id="mode-setup-options" role="radiogroup" aria-labelledby="mode-setup-title">
+        <button type="button" class="mode-choice is-selected" role="radio" aria-checked="true" data-mode-choice="standard">
+          <span class="mode-choice-head">
+            <strong class="mode-choice-name">标准模式</strong>
+            <span class="mode-choice-tag">完整面板</span>
+          </span>
+          <span class="mode-choice-desc">显示总览、对战、武器、场地、鲑鱼跑、对战记录等完整数据分析面板，以及 OBS 卡片工具。</span>
+        </button>
+        <button type="button" class="mode-choice" role="radio" aria-checked="false" data-mode-choice="simple">
+          <span class="mode-choice-head">
+            <strong class="mode-choice-name">简单模式</strong>
+            <span class="mode-choice-tag">仅 OBS 卡片</span>
+          </span>
+          <span class="mode-choice-desc">仅显示 OBS 卡片预览与对应的地址、透明度设置，界面更精简，适合专注直播推流使用。</span>
+        </button>
+      </div>
+      <div class="close-prompt-actions mode-setup-actions">
+        <button type="button" class="button-primary" id="mode-setup-confirm">进入标准模式</button>
       </div>
     </dialog>
     <dialog id="login-consent" class="close-prompt" closedby="any" aria-labelledby="login-consent-title" tabindex="-1">

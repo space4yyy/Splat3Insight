@@ -51,6 +51,7 @@ struct AppState {
     auth_log_path: PathBuf,
     history_dir: PathBuf,
     preferences_path: PathBuf,
+    window_mode: Mutex<String>,
     network_proxy: Arc<RwLock<NetworkProxySettings>>,
     sync_runtime: Arc<SyncRuntime>,
     sync_trigger: Arc<sync_schedule::SyncTrigger>,
@@ -71,6 +72,9 @@ struct PendingLogin {
 #[serde(default)]
 struct AppPreferences {
     window_placement: Option<SavedWindowPlacement>,
+    simple_window_placement: Option<SavedWindowPlacement>,
+    /// 界面模式（`"standard"` 或 `"simple"`）；未选择过时为 None。
+    app_mode: Option<String>,
     /// 用户选的数据导出文件夹；没选过时导出到系统的下载文件夹。
     export_directory: Option<PathBuf>,
     network_proxy: NetworkProxySettings,
@@ -168,12 +172,34 @@ const DEFAULT_WINDOW_HEIGHT: f64 = 800.0;
 const MIN_WINDOW_WIDTH: f64 = 520.0;
 const MIN_WINDOW_HEIGHT: f64 = 560.0;
 
+const SIMPLE_WINDOW_WIDTH: f64 = 660.0;
+const SIMPLE_WINDOW_HEIGHT: f64 = 500.0;
+const SIMPLE_MIN_WINDOW_WIDTH: f64 = 600.0;
+const SIMPLE_MIN_WINDOW_HEIGHT: f64 = 480.0;
+
+fn normalize_app_mode(mode: &str) -> &'static str {
+    if mode == "simple" {
+        "simple"
+    } else {
+        "standard"
+    }
+}
+
 /// Logical window size to restore. Sizes saved by the old compact window are
 /// smaller than the dashboard minimum, so they fall back to the default.
 fn restored_window_size(saved: Option<(f64, f64)>, work_area: (f64, f64)) -> (f64, f64) {
     let (width, height) = saved
         .filter(|(width, height)| *width >= MIN_WINDOW_WIDTH && *height >= MIN_WINDOW_HEIGHT)
         .unwrap_or((DEFAULT_WINDOW_WIDTH, DEFAULT_WINDOW_HEIGHT));
+    (width.min(work_area.0), height.min(work_area.1))
+}
+
+fn restored_simple_window_size(saved: Option<(f64, f64)>, work_area: (f64, f64)) -> (f64, f64) {
+    let (width, height) = saved
+        .filter(|(width, height)| {
+            *width >= SIMPLE_MIN_WINDOW_WIDTH && *height >= SIMPLE_MIN_WINDOW_HEIGHT
+        })
+        .unwrap_or((SIMPLE_WINDOW_WIDTH, SIMPLE_WINDOW_HEIGHT));
     (width.min(work_area.0), height.min(work_area.1))
 }
 
@@ -248,20 +274,26 @@ fn capture_window_placement(window: &WebviewWindow) -> Result<SavedWindowPlaceme
     })
 }
 
-fn persist_window_placement(window: &WebviewWindow, path: &Path) -> Result<(), String> {
+fn persist_window_placement_for_mode(
+    window: &WebviewWindow,
+    path: &Path,
+    mode: &str,
+) -> Result<(), String> {
     let placement = capture_window_placement(window)?;
     let mut preferences = load_app_preferences(path)?;
-    preferences.window_placement = Some(placement);
+    if normalize_app_mode(mode) == "simple" {
+        preferences.simple_window_placement = Some(placement);
+    } else {
+        preferences.window_placement = Some(placement);
+    }
     store_app_preferences(path, &preferences)
 }
 
-fn restore_window_placement(
+fn restore_saved_window_placement(
     window: &WebviewWindow,
-    placement: Option<&SavedWindowPlacement>,
+    placement: &SavedWindowPlacement,
+    simple: bool,
 ) -> Result<(), String> {
-    let Some(placement) = placement else {
-        return fit_default_window(window);
-    };
     let monitors = window
         .available_monitors()
         .map_err(|error| format!("读取显示器列表失败：{error}"))?;
@@ -288,10 +320,17 @@ fn restore_window_placement(
     let work_area = monitor.work_area();
     let work_width = f64::from(work_area.size.width) / scale_factor;
     let work_height = f64::from(work_area.size.height) / scale_factor;
-    let (width, height) = restored_window_size(
-        Some((placement.width, placement.height)),
-        (work_width, work_height),
-    );
+    let (width, height) = if simple {
+        restored_simple_window_size(
+            Some((placement.width, placement.height)),
+            (work_width, work_height),
+        )
+    } else {
+        restored_window_size(
+            Some((placement.width, placement.height)),
+            (work_width, work_height),
+        )
+    };
 
     let old_scale_factor = window.scale_factor().unwrap_or(scale_factor).max(0.1);
     let old_inner_size = window
@@ -334,6 +373,67 @@ fn restore_window_placement(
             .map_err(|error| format!("最大化窗口失败：{error}"))?;
     }
     Ok(())
+}
+
+fn fit_simple_default_window(window: &WebviewWindow) -> Result<(), String> {
+    let monitor = window
+        .current_monitor()
+        .map_err(|error| format!("读取当前显示器失败：{error}"))?
+        .or(window
+            .primary_monitor()
+            .map_err(|error| format!("读取主显示器失败：{error}"))?);
+    if let Some(monitor) = monitor {
+        let scale_factor = monitor.scale_factor().max(0.1);
+        let work_area = monitor.work_area();
+        let work_width = f64::from(work_area.size.width) / scale_factor;
+        let work_height = f64::from(work_area.size.height) / scale_factor;
+        let (width, height) = restored_simple_window_size(None, (work_width, work_height));
+        window
+            .set_size(LogicalSize::new(width, height))
+            .map_err(|error| format!("设置简单模式窗口尺寸失败：{error}"))?;
+        let x = f64::from(work_area.position.x)
+            + ((f64::from(work_area.size.width) - width * scale_factor) / 2.0).max(0.0);
+        let y = f64::from(work_area.position.y)
+            + ((f64::from(work_area.size.height) - height * scale_factor) / 2.0).max(0.0);
+        window
+            .set_position(PhysicalPosition::new(x.round() as i32, y.round() as i32))
+            .map_err(|error| format!("设置简单模式窗口位置失败：{error}"))?;
+    } else {
+        window
+            .set_size(LogicalSize::new(SIMPLE_WINDOW_WIDTH, SIMPLE_WINDOW_HEIGHT))
+            .map_err(|error| format!("设置简单模式窗口尺寸失败：{error}"))?;
+    }
+    Ok(())
+}
+
+fn restore_window_placement_for_mode(
+    window: &WebviewWindow,
+    mode: &str,
+    preferences: &AppPreferences,
+) -> Result<(), String> {
+    let simple = normalize_app_mode(mode) == "simple";
+    let (min_width, min_height) = if simple {
+        (SIMPLE_MIN_WINDOW_WIDTH, SIMPLE_MIN_WINDOW_HEIGHT)
+    } else {
+        (MIN_WINDOW_WIDTH, MIN_WINDOW_HEIGHT)
+    };
+    window
+        .set_min_size(Some(LogicalSize::new(min_width, min_height)))
+        .map_err(|error| format!("设置最小窗口尺寸失败：{error}"))?;
+    if window.is_maximized().unwrap_or(false) {
+        let _ = window.unmaximize();
+    }
+    if simple {
+        match preferences.simple_window_placement.as_ref() {
+            Some(placement) => restore_saved_window_placement(window, placement, true),
+            None => fit_simple_default_window(window),
+        }
+    } else {
+        match preferences.window_placement.as_ref() {
+            Some(placement) => restore_saved_window_placement(window, placement, false),
+            None => fit_default_window(window),
+        }
+    }
 }
 
 /// First launch: fill the main display work area and maximize by default.
@@ -2129,12 +2229,54 @@ fn exit_app(app: AppHandle) {
     app.exit(0);
 }
 
+#[tauri::command]
+fn set_window_mode(app: AppHandle, state: State<'_, AppState>, mode: String) -> Result<(), String> {
+    let next = normalize_app_mode(&mode);
+    let previous = {
+        let guard = state
+            .window_mode
+            .lock()
+            .map_err(|_| "window mode state is locked".to_owned())?;
+        guard.clone()
+    };
+    let changed = previous != next;
+    if changed {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = persist_window_placement_for_mode(&window, &state.preferences_path, &previous);
+        }
+    }
+    let mut preferences = load_app_preferences(&state.preferences_path)?;
+    if preferences.app_mode.as_deref() != Some(next) {
+        preferences.app_mode = Some(next.to_owned());
+        store_app_preferences(&state.preferences_path, &preferences)?;
+    }
+    {
+        let mut guard = state
+            .window_mode
+            .lock()
+            .map_err(|_| "window mode state is locked".to_owned())?;
+        *guard = next.to_owned();
+    }
+    if changed {
+        if let Some(window) = app.get_webview_window("main") {
+            restore_window_placement_for_mode(&window, next, &preferences)?;
+        }
+    }
+    Ok(())
+}
+
 fn save_main_window_placement(app: &AppHandle) {
     let Some(window) = app.get_webview_window("main") else {
         return;
     };
-    let path = app.state::<AppState>().preferences_path.clone();
-    if let Err(error) = persist_window_placement(&window, &path) {
+    let state = app.state::<AppState>();
+    let path = state.preferences_path.clone();
+    let mode = state
+        .window_mode
+        .lock()
+        .map(|guard| guard.clone())
+        .unwrap_or_else(|_| "standard".to_owned());
+    if let Err(error) = persist_window_placement_for_mode(&window, &path, &mode) {
         log_console_error("app-window", &error);
     }
 }
@@ -2437,12 +2579,15 @@ pub fn run() {
                     defeat_selection: Arc::clone(&obs_defeat_selection),
                 },
             );
+            let initial_mode =
+                normalize_app_mode(preferences.app_mode.as_deref().unwrap_or("standard"));
             app.manage(AppState {
                 registry: Arc::clone(&registry),
                 login_attempt: Mutex::new(None),
                 auth_log_path: config_dir.join("auth.log"),
                 history_dir: history_dir.clone(),
                 preferences_path: preferences_path.clone(),
+                window_mode: Mutex::new(initial_mode.to_owned()),
                 network_proxy: Arc::clone(&network_proxy),
                 sync_runtime: Arc::clone(&sync_runtime),
                 sync_trigger: Arc::clone(&sync_trigger),
@@ -2451,7 +2596,7 @@ pub fn run() {
             });
             app.manage(app_update::PendingUpdate::default());
             if let Err(error) =
-                restore_window_placement(&main_window, preferences.window_placement.as_ref())
+                restore_window_placement_for_mode(&main_window, initial_mode, &preferences)
             {
                 log_console_error("app-window", &error);
             }
@@ -2520,6 +2665,7 @@ pub fn run() {
             request_sync,
             sync_history,
             set_active_account,
+            set_window_mode,
             hide_main_window,
             exit_app,
             app_update::get_app_version,
@@ -2546,11 +2692,12 @@ mod tests {
     use super::{
         active_account_sync_state, append_timestamped_log, build_account_views,
         choose_saved_display, format_token_refresh_error, history_store, load_app_preferences,
-        local_log_timestamp, remove_account_entry, restored_window_size, save_nintendo_login,
-        should_show_main_window_on_reopen, store_app_preferences, AppPreferences, HistoryErrorKind,
-        HistorySyncSummary, SavedDisplay, SavedWindowPlacement, SyncClaim, SyncError, SyncRuntime,
-        TokenRefreshFailure, DEFAULT_WINDOW_HEIGHT, DEFAULT_WINDOW_WIDTH, LOG_BACKUP_COUNT,
-        MAX_LOG_BYTES,
+        local_log_timestamp, normalize_app_mode, remove_account_entry, restored_simple_window_size,
+        restored_window_size, save_nintendo_login, should_show_main_window_on_reopen,
+        store_app_preferences, AppPreferences, HistoryErrorKind, HistorySyncSummary, SavedDisplay,
+        SavedWindowPlacement, SyncClaim, SyncError, SyncRuntime, TokenRefreshFailure,
+        DEFAULT_WINDOW_HEIGHT, DEFAULT_WINDOW_WIDTH, LOG_BACKUP_COUNT, MAX_LOG_BYTES,
+        SIMPLE_WINDOW_HEIGHT, SIMPLE_WINDOW_WIDTH,
     };
     use splat3_widget_core::{
         nintendo_auth::NintendoIdentity, AccountMetadata, AccountRegistry, AccountSecret,
@@ -2562,6 +2709,29 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
     use tempfile::tempdir;
+
+    #[test]
+    fn simple_window_size_uses_compact_defaults_and_clamps_to_work_area() {
+        assert_eq!(normalize_app_mode("simple"), "simple");
+        assert_eq!(normalize_app_mode("standard"), "standard");
+        assert_eq!(normalize_app_mode("other"), "standard");
+        assert_eq!(
+            restored_simple_window_size(None, (1920.0, 1080.0)),
+            (SIMPLE_WINDOW_WIDTH, SIMPLE_WINDOW_HEIGHT)
+        );
+        assert_eq!(
+            restored_simple_window_size(Some((620.0, 520.0)), (1920.0, 1080.0)),
+            (620.0, 520.0)
+        );
+        assert_eq!(
+            restored_simple_window_size(Some((300.0, 300.0)), (1920.0, 1080.0)),
+            (SIMPLE_WINDOW_WIDTH, SIMPLE_WINDOW_HEIGHT)
+        );
+        assert_eq!(
+            restored_simple_window_size(None, (560.0, 460.0)),
+            (560.0, 460.0)
+        );
+    }
 
     #[test]
     fn share_image_names_are_decoded_and_validated() {
